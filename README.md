@@ -9,8 +9,15 @@ radio sounds the text in its own speaker only (not with a cable in the socket).
 ## What it needs
 
 - A UV-K5, UV-K5(8) or UV-K6 with the CEC firmware and the CW text patch
-  (`cec_0.3V-CW4` or later: branch `cw-shaping-serial` of uvk5cec). In its menu,
+  (`CEC_0.3V-CW4` or later): the branch
+  [`cw-shaping-serial`](https://github.com/EnigmaCurry/uvk5cec/tree/cw-shaping-serial)
+  of a fork of [phdlee/uvk5cec](https://github.com/phdlee/uvk5cec). In its menu,
   CW KEY must be `K-PD` or `K-ST` and DIG.M off: else the cable does not work.
+  To build it, with an ARM GCC (the result, `firmware.bin`, must be at most 61440 bytes):
+
+      make ENABLE_CEC_CWTX_EXPERT=0 VERSION_STRING=CEC_0.3V-CW4
+
+  Back up the radio's EEPROM before flashing: it holds the calibration.
 - A cable with a serial port: a Digirig Mobile (logic levels) with its green K1
   cable, an AIOC, or a K1 programming cable. **Not a Digirig Lite**: it has no
   serial port.
