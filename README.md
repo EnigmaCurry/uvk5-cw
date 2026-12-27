@@ -45,3 +45,8 @@ Needs a JDK (17 or later) and the Android SDK (`ANDROID_HOME`), platform 37.
 `Protocol.kt` is what goes over the cable, `Sender.kt` sends a message and stops
 it, `Morse.kt` prepares the text, `UsbRadio.kt` is the cable, `MainActivity.kt`
 the screen. The tests run the sending code against a pretend radio.
+
+## License
+
+MIT: see [LICENSE.txt](LICENSE.txt). It uses
+[usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android), also MIT.
