@@ -1,10 +1,13 @@
 package com.enigmacurry.uvk5_cw
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -12,18 +15,23 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -32,27 +40,42 @@ import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     private lateinit var radio: UsbRadio
+    private lateinit var listener: Listener
+    private val askToRecord = registerForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
+        if (yes) listener.start() else listener.stop("Android has not allowed this app to record: allow the microphone in its settings")
+    }
+
+    private fun listen() {
+        if (listener.listening) listener.stop()
+        else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listener.start()
+        else askToRecord.launch(Manifest.permission.RECORD_AUDIO)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         radio = UsbRadio(this).also { it.open() }
+        listener = Listener(this)
         val store = Store(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFFB74D), onPrimary = Color(0xFF2B1A00))) {
-                Surface(Modifier.fillMaxSize()) { Screen(radio, store) }
+                Surface(Modifier.fillMaxSize()) { Screen(radio, listener, ::listen, store) }
             }
-            LaunchedEffect(radio.sending) {
+            LaunchedEffect(radio.sending, listener.listening) {
                 val on = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                if (radio.sending) window.addFlags(on) else window.clearFlags(on)
+                if (radio.sending || listener.listening) window.addFlags(on) else window.clearFlags(on)
             }
         }
     }
 
     override fun onStart() { super.onStart(); radio.connect() }
 
-    /** Nothing goes on the air while its Stop button is out of sight. */
-    override fun onStop() { radio.stop(); super.onStop() }
+    /** Nothing goes on the air while its Stop button is out of sight. And Android gives no sound to an app that is not. */
+    override fun onStop() {
+        radio.stop()
+        if (listener.listening) listener.stop("Stopped listening when the app was left")
+        super.onStop()
+    }
 
     override fun onDestroy() { radio.close(); super.onDestroy() }
 }
@@ -60,9 +83,42 @@ class MainActivity : ComponentActivity() {
 private val RED = Color(0xFFD32F2F)
 private val WARN = Color(0xFFFFCC80)
 
+@Composable
+private fun Received(listener: Listener, listen: () -> Unit, warn: Boolean, modifier: Modifier) {
+    val copy = listener.transcript
+    val scroll = rememberScrollState()
+    LaunchedEffect(copy, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(listen) { Text(if (listener.listening) "STOP LISTENING" else "LISTEN") }
+            Text((if (listener.signal) "● " else "") + listener.about, Modifier.weight(1f), color = Color(0xFF81C784), fontSize = 13.sp)
+            TextButton({ listener.clear() }, enabled = copy.lines.isNotEmpty()) { Text("Clear") }
+        }
+        if (listener.listening) LinearProgressIndicator({ ((listener.level + 70f) / 70f).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
+        if (listener.note.isNotEmpty()) Text(listener.note, style = MaterialTheme.typography.labelMedium)
+        if (warn) Text("Turn on Do Not Disturb: any sound the phone makes can go to this adapter and key the radio.", color = WARN, style = MaterialTheme.typography.labelMedium)
+        Surface(Modifier.weight(1f).fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small) {
+            SelectionContainer(Modifier.verticalScroll(scroll).padding(10.dp)) {
+                Text(buildAnnotatedString {
+                    val dim = SpanStyle(color = Color(0xFF9E9E9E))
+                    for ((i, line) in copy.lines.withIndex()) {
+                        if (i > 0) append("\n")
+                        withStyle(dim) { append(line.time + "  ") }
+                        append(line.text)
+                    }
+                    if (copy.guess.isNotBlank()) {
+                        if (!copy.open && copy.lines.isNotEmpty()) append("\n")
+                        withStyle(dim) { append(copy.guess) }
+                    }
+                }, fontFamily = FontFamily.Monospace, fontSize = 17.sp)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun Screen(radio: UsbRadio, store: Store) {
+private fun Screen(radio: UsbRadio, listener: Listener, listen: () -> Unit, store: Store) {
     var call by remember { mutableStateOf(store.call) }
     var dx by remember { mutableStateOf("") }
     var rst by remember { mutableStateOf("599") }
@@ -107,6 +163,10 @@ private fun Screen(radio: UsbRadio, store: Store) {
             Modifier.fillMaxWidth().clickable { radio.connect(again = true) }.padding(vertical = 8.dp),
             color = if (radio.state == UsbRadio.State.READY) Color(0xFF81C784) else WARN,
         )
+        // with an adapter that cannot send, all of the screen is for receiving
+        val receiveOnly = radio.state == UsbRadio.State.AUDIO_ONLY && !radio.sending
+        Received(listener, listen, receiveOnly, if (receiveOnly) Modifier.weight(1f) else Modifier.height(190.dp))
+        if (receiveOnly) return@Column
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(call, { call = it.uppercase().trim(); store.call = call }, Modifier.weight(1.2f), label = { Text("My call") }, singleLine = true, keyboardOptions = caps)

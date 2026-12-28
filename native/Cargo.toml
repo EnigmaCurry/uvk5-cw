@@ -1,0 +1,26 @@
+[package]
+name = "cw_receive"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "code-smore's CW decoder for the UV-K5 CW app, over JNI"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The same decoder as `code-smore receive`, its model included. No sound: the app records.
+code-smore = { git = "https://github.com/EnigmaCurry/code-smore", rev = "2aa84ce", default-features = false }
+jni = "0.21"
+rustfft = "6.3.0"
+serde_json = "1"
+
+[dev-dependencies]
+hound = "3.5.1"
+
+[profile.release]
+strip = true
+lto = "thin"
+
+[workspace]

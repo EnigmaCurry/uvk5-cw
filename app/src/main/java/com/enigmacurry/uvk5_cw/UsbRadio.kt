@@ -52,7 +52,7 @@ private class UsbLink(val port: UsbSerialPort) : Link, SerialInputOutputManager.
 class UsbRadio(private val context: Context) {
     enum class State(val text: String) {
         NO_CABLE("No cable: connect the Digirig or programming cable"),
-        AUDIO_ONLY("This adapter has no serial port. A Digirig Lite cannot do this: use a Digirig Mobile, an AIOC or a programming cable"),
+        AUDIO_ONLY("Receive only: this adapter has sound but no serial port. To send, use a Digirig Mobile, an AIOC or a programming cable"),
         NO_PERMISSION("Android has not allowed this app to use the cable: tap here"),
         CHECKING("Looking for the radio…"),
         NO_RADIO("Cable found, but no answer from a radio with the CW text firmware: tap to try again"),
